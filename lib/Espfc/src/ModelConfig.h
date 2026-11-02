@@ -1171,7 +1171,13 @@ public:
     }
     if (output.protocol == ESC_PROTOCOL_DISABLED) output.protocol = ESC_PROTOCOL_PWM;
     if (baro.dev == BARO_NONE) baro.dev = BARO_DEFAULT;
+    // Armed means the props turn: never stop the motors at low throttle.
+    featureMask &= ~FEATURE_MOTOR_STOP;
+    // Idle at least 8 % (1080 us with PWM): 5.5 % sits at the start threshold of our calibrated PWM ESC, where the
+    // motor sometimes does not turn or stutters. May be raised in the Configurator, not lowered below this.
+    if (output.motorIdle < IHA_MIN_MOTOR_IDLE) output.motorIdle = IHA_MIN_MOTOR_IDLE;
   }
+  static constexpr int16_t IHA_MIN_MOTOR_IDLE = 800; // 0.01 %
 #endif
 
   void devPreset()
