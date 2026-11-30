@@ -11,9 +11,6 @@
 
 #define ESPFC_IHA_VERSION "iha 0.1.0"
 
-#ifndef IHA_AP_PASSWORD
-#error "IHA_AP_PASSWORD must be set in platformio.ini"
-#endif
 
 namespace Espfc::Connect {
 
@@ -164,8 +161,15 @@ void IhaLink::taskMain(void* arg)
 
 void IhaLink::run()
 {
-  const bool ok = _net.begin(IHA_AP_PASSWORD);
+  _wifi.load();
+  const bool ok = _net.begin(_wifi);
+  _protocol.setWifiSettings(&_wifi);
   _model.logger.info().log("IHA AP").log(_net.ssid()).logln(ok);
+  if (_wifi.setupMode())
+  {
+    // Also on the serial console, in case the phone does not get to show it.
+    _model.logger.info().log("IHA KURULUM, acik ag, onerilen parola").logln(_wifi.proposedPassword());
+  }
 
   const int8_t* pins = &_model.config.pin[PIN_OUTPUT_0];
   Hal::PulseProbe::begin(pins, Hal::PulseProbe::MAX_PINS);
@@ -175,8 +179,10 @@ void IhaLink::run()
   for (;;)
   {
     const uint64_t now = Hal::IhaNet::nowUs();
+    if (_wifi.restartDue(now)) Hal::IhaNet::restart();
     if (now >= nextTick)
     {
+      checkResetButton(now);
       _protocol.tick(now);
       nextTick += tickUs;
       // After a long stall do not try to catch up tick by tick.
@@ -186,6 +192,20 @@ void IhaLink::run()
     }
     _net.poll(_protocol, static_cast<uint32_t>((nextTick - now + 999) / 1000));
   }
+}
+
+// BOOT held 5 s while disarmed: forget the network, restart into setup mode with a new password.
+void IhaLink::checkResetButton(uint64_t now)
+{
+  if (!Hal::IhaNet::bootButtonPressed() || _vehicle.isArmed())
+  {
+    _bootPressedUs = 0;
+    return;
+  }
+  if (_bootPressedUs == 0) _bootPressedUs = now;
+  if (now - _bootPressedUs < RESET_HOLD_US) return;
+  _model.logger.info().logln("IHA WIFI SIFIRLANDI");
+  _wifi.reset();
 }
 
 // One JSON line for firmware/tools/iha_diag.py.

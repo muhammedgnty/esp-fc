@@ -8,14 +8,63 @@
 
 namespace Espfc::Hal {
 
+// The access point's name and password, kept in flash (NVS) across restarts (docs/protocol.md §2.6).
+// First start, or after a reset: setup mode, an open network IHA-XXXX and a random password the app offers to set.
+class IhaWifiStore : public iha::WifiSettings
+{
+public:
+  // Reads flash; generates and keeps the setup password on first start.
+  void load();
+  bool setupMode() const override
+  {
+    return _setup;
+  }
+  const char* ssid() const override
+  {
+    return _ssid;
+  }
+  const char* proposedPassword() const override
+  {
+    return _setup ? _proposed : "";
+  }
+  // Network password; null in setup mode (open network).
+  const char* password() const
+  {
+    return _setup ? nullptr : _password;
+  }
+  // Stores the network and asks for a restart (the reply to the app must get out first).
+  void apply(const char* ssid, const char* password) override;
+  // Back to setup mode with a new password (BOOT button held).
+  void reset();
+  // A restart is pending and its time has come.
+  bool restartDue(uint64_t nowUs) const
+  {
+    return _restartAtUs != 0 && nowUs >= _restartAtUs;
+  }
+
+private:
+  static constexpr uint64_t RESTART_DELAY_US = 800000;
+
+  char _ssid[iha::Protocol::kMaxSsid + 1] = {0};
+  char _password[iha::Protocol::kMaxPassword + 1] = {0};
+  char _proposed[11] = {0};
+  bool _setup = true;
+  uint64_t _restartAtUs = 0;
+};
+
 // Network side of the phone link: own Wi-Fi access point, TCP session, MAVLink and diagnostics over UDP.
 class IhaNet : public iha::Transport
 {
 public:
   static constexpr uint16_t DIAG_PORT = 14560;
 
-  // Starts the access point IHA-XXXX (last MAC digits) and opens the sockets.
-  bool begin(const char* password);
+  // Starts the access point with the stored name (open in setup mode) and opens the sockets.
+  bool begin(const IhaWifiStore& wifi);
+
+  // The board's BOOT button (GPIO 0) is held down.
+  static bool bootButtonPressed();
+  // Restarts the whole board (new access point settings).
+  [[noreturn]] static void restart();
   const char* ssid() const
   {
     return _ssid;
@@ -40,7 +89,7 @@ private:
 
   static constexpr size_t MAX_LINE = 1024;
 
-  char _ssid[16] = {0};
+  char _ssid[iha::Protocol::kMaxSsid + 1] = {0};
   int _server = -1;
   int _udp = -1;
   int _udpCommand = -1; // command answers to the same app port, marked for the Wi-Fi voice queue

@@ -62,6 +62,10 @@ private:
   Model& _model;
   FcVehicle _vehicle;
   Hal::IhaNet _net;
+  Hal::IhaWifiStore _wifi;
+  uint64_t _bootPressedUs = 0;
+  void checkResetButton(uint64_t now);
+  static constexpr uint64_t RESET_HOLD_US = 5000000;
   iha::Protocol _protocol;
   uint64_t _lastDiagUs = 0;
 };

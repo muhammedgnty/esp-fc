@@ -1,7 +1,9 @@
 #if defined(ESP32) && defined(ESPFC_IHA_LINK)
 
 #include "Hal/IhaNet.hpp"
+#include <Preferences.h>
 #include <WiFi.h>
+#include <esp_random.h>
 #include <cstdio>
 #include <cstring>
 #include <esp_timer.h>
@@ -71,14 +73,83 @@ uint64_t IhaNet::nowUs()
   return static_cast<uint64_t>(esp_timer_get_time());
 }
 
-bool IhaNet::begin(const char* password)
+namespace {
+
+constexpr const char* NVS_NAMESPACE = "ihawifi";
+constexpr gpio_num_t BOOT_BUTTON = GPIO_NUM_0;
+
+// No look-alikes (0/O, 1/l/I): the password is read off a phone screen and typed in.
+void randomPassword(char* out, size_t len)
+{
+  static const char alphabet[] = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  for (size_t i = 0; i < len; i++) out[i] = alphabet[esp_random() % (sizeof(alphabet) - 1)];
+  out[len] = '\0';
+}
+
+} // namespace
+
+void IhaWifiStore::load()
+{
+  Preferences nvs;
+  nvs.begin(NVS_NAMESPACE, false);
+  _setup = !nvs.getBool("set", false);
+  nvs.getString("ssid", _ssid, sizeof(_ssid));
+  nvs.getString("pass", _password, sizeof(_password));
+  nvs.getString("proposed", _proposed, sizeof(_proposed));
+  if (_ssid[0] == '\0' || _setup)
+  {
+    uint8_t mac[6];
+    WiFi.softAPmacAddress(mac);
+    snprintf(_ssid, sizeof(_ssid), "IHA-%02X%02X", mac[4], mac[5]);
+  }
+  if (_setup && strlen(_proposed) != sizeof(_proposed) - 1)
+  {
+    randomPassword(_proposed, sizeof(_proposed) - 1);
+    nvs.putString("proposed", _proposed);
+  }
+  nvs.end();
+  pinMode(BOOT_BUTTON, INPUT_PULLUP);
+}
+
+void IhaWifiStore::apply(const char* ssid, const char* password)
+{
+  Preferences nvs;
+  nvs.begin(NVS_NAMESPACE, false);
+  nvs.putString("ssid", ssid);
+  nvs.putString("pass", password);
+  nvs.putBool("set", true);
+  nvs.remove("proposed");
+  nvs.end();
+  _restartAtUs = IhaNet::nowUs() + RESTART_DELAY_US;
+}
+
+void IhaWifiStore::reset()
+{
+  Preferences nvs;
+  nvs.begin(NVS_NAMESPACE, false);
+  nvs.clear();
+  nvs.end();
+  _restartAtUs = IhaNet::nowUs();
+}
+
+bool IhaNet::bootButtonPressed()
+{
+  return digitalRead(BOOT_BUTTON) == LOW;
+}
+
+void IhaNet::restart()
+{
+  ESP.restart();
+  for (;;) {}
+}
+
+bool IhaNet::begin(const IhaWifiStore& wifi)
 {
   WiFi.persistent(false);
   WiFi.mode(WIFI_AP);
-  uint8_t mac[6];
-  WiFi.softAPmacAddress(mac);
-  snprintf(_ssid, sizeof(_ssid), "IHA-%02X%02X", mac[4], mac[5]);
-  if (!WiFi.softAP(_ssid, password, AP_CHANNEL, 0, AP_MAX_CLIENTS)) return false;
+  strncpy(_ssid, wifi.ssid(), sizeof(_ssid) - 1);
+  // Setup mode is an open network: the app shows the generated password and sets the real one (protocol.md §2.6).
+  if (!WiFi.softAP(_ssid, wifi.password(), AP_CHANNEL, 0, AP_MAX_CLIENTS)) return false;
   // Power save adds tens of ms of latency on the control link.
   esp_wifi_set_ps(WIFI_PS_NONE);
   // Full power (19.5 dBm) disturbs the barometer next to the board: pressure noise 17 Pa (about 1.5 m),
