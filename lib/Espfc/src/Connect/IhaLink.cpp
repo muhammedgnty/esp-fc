@@ -36,8 +36,8 @@ const char* armBlockReason(uint32_t flags)
   if (flags & ARMING_DISABLED_REBOOT_REQUIRED) return "yeniden başlatın";
   if (flags & ARMING_DISABLED_ANGLE) return "araç eğik";
   if (flags & ARMING_DISABLED_THROTTLE) return "gaz yüksek";
-  if (flags & (ARMING_DISABLED_FAILSAFE | ARMING_DISABLED_RX_FAILSAFE)) return "failsafe";
-  if (flags == ARMING_DISABLED_ARM_SWITCH) return "arm anında anlık bir engel vardı, tekrar deneyin";
+  if (flags & (ARMING_DISABLED_FAILSAFE | ARMING_DISABLED_RX_FAILSAFE)) return "alıcı kaybı (veri gecikti)";
+  if (flags & ARMING_DISABLED_ARM_SWITCH) return "arm anahtarı kilitli";
   return nullptr;
 }
 
@@ -71,6 +71,7 @@ void FcVehicle::syncArming(uint32_t dtMs)
   if (!isArmed())
   {
     _armPendingMs = 0;
+    _armSeenFlags = 0;
     _armRetries = 0;
     _armToggleTicks = 0;
     _wasArmed = false;
@@ -79,6 +80,7 @@ void FcVehicle::syncArming(uint32_t dtMs)
   if (_fcArmed)
   {
     _armRetries = 0;
+    _armSeenFlags = 0;
     if (!_wasArmed) _armHeight = _model.state.altitude.height;
     _wasArmed = true;
     return;
@@ -89,6 +91,9 @@ void FcVehicle::syncArming(uint32_t dtMs)
     return;
   }
   _armPendingMs += dtMs;
+  // Everything that blocked arming while we waited: a block that flickers (and leaves only the ARM_SWITCH latch
+  // behind) is still named in the refusal.
+  _armSeenFlags |= _model.state.mode.armingDisabledFlags & ~ARMING_DISABLED_ARM_SWITCH;
   // esp-fc latches ARM_SWITCH when another block was active for a moment as the arm channel went up (a single I2C
   // error is enough), and keeps it while the channel stays up. Like a pilot flipping the switch: take the arm channel
   // down for a few ticks and try again. Only for that latch alone: a real block is reported below.
@@ -102,14 +107,15 @@ void FcVehicle::syncArming(uint32_t dtMs)
   }
   if (_armPendingMs < ARM_TIMEOUT_MS) return;
   char text[64];
-  const char* reason = armBlockReason(flags);
+  const uint32_t cause = _armSeenFlags ? _armSeenFlags : flags;
+  const char* reason = armBlockReason(cause);
   if (reason)
   {
     snprintf(text, sizeof(text), "Arm reddedildi: %s", reason);
   }
   else
   {
-    snprintf(text, sizeof(text), "Arm reddedildi (0x%lx)", static_cast<unsigned long>(flags));
+    snprintf(text, sizeof(text), "Arm reddedildi (0x%lx)", static_cast<unsigned long>(cause));
   }
   disarm(text);
 }
@@ -154,7 +160,7 @@ iha::VehicleTelemetry FcVehicle::telemetry() const
   // For the app's hologram: the attitude esp-fc estimates from the MPU-6050 (radians).
   t.hasAttitude = true;
   t.roll = _model.state.attitude.euler[AXIS_ROLL];
-  t.pitch = _model.state.attitude.euler[AXIS_PITCH];
+  t.pitch = -_model.state.attitude.euler[AXIS_PITCH]; // esp-fc: nose down positive; MAVLink: nose up
   t.yaw = _model.state.attitude.euler[AXIS_YAW];
   return t;
 }

@@ -36,6 +36,7 @@ private:
   static constexpr uint32_t ARM_RETRIES = 2;
   static constexpr uint8_t ARM_TOGGLE_TICKS = 3; // 60 ms with the arm channel down
   uint32_t _armRetries = 0;
+  uint32_t _armSeenFlags = 0;
   uint8_t _armToggleTicks = 0;
   static constexpr float LANDED_VARIO = 0.25f; // m/s
   static constexpr float LANDED_HEIGHT = 1.0f; // m above the arming point
