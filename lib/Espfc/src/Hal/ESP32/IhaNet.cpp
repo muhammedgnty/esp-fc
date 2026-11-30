@@ -3,6 +3,7 @@
 #include "Hal/IhaNet.hpp"
 #include <Preferences.h>
 #include <WiFi.h>
+#include <esp_mac.h>
 #include <esp_random.h>
 #include <cstdio>
 #include <cstring>
@@ -98,8 +99,9 @@ void IhaWifiStore::load()
   nvs.getString("proposed", _proposed, sizeof(_proposed));
   if (_ssid[0] == '\0' || _setup)
   {
+    // Read from eFuse: WiFi.softAPmacAddress() gives zeros before Wi-Fi is started.
     uint8_t mac[6];
-    WiFi.softAPmacAddress(mac);
+    esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
     snprintf(_ssid, sizeof(_ssid), "IHA-%02X%02X", mac[4], mac[5]);
   }
   if (_setup && strlen(_proposed) != sizeof(_proposed) - 1)
