@@ -200,6 +200,7 @@ bool IhaNet::begin(const IhaWifiStore& wifi)
   memcpy(country.cc, "TR", 3);
   country.schan = 1;
   country.nchan = 13;
+  country.max_tx_power = 20; // dBm (this board still reports at most 16.25 when asked for more)
   country.policy = WIFI_COUNTRY_POLICY_MANUAL;
   esp_wifi_set_country(&country);
   strncpy(_ssid, wifi.ssid(), sizeof(_ssid) - 1);
@@ -209,8 +210,7 @@ bool IhaNet::begin(const IhaWifiStore& wifi)
   esp_wifi_set_ps(WIFI_PS_NONE);
   // 20 MHz: 40 MHz trades range and noise margin for speed this link does not need.
   esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW_HT20);
-  // Full power (19.5 dBm) disturbed the barometer next to the board: pressure noise 17 Pa (about 1.5 m),
-  // 4 Pa at 8.5 dBm (BMP280 module, 2026-10-14). Default 8.5 dBm; tuned with `iha_radio tx <dBm>`.
+  // More power disturbs the barometer next to the board (see DEFAULT_TX_DBM); tuned with `iha_radio tx <dBm>`.
   esp_wifi_set_max_tx_power(static_cast<int8_t>(lroundf(IhaRadio::storedTxDbm() * 4)));
 
   _server = openSocket(SOCK_STREAM, iha::ProtocolConfig::kTcpPort);

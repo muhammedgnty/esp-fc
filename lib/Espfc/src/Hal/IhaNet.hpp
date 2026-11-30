@@ -57,7 +57,8 @@ private:
 // password, so a Wi-Fi reset (BOOT button) does not change them.
 namespace IhaRadio {
 constexpr uint8_t CHANNEL = 12;
-constexpr float DEFAULT_TX_DBM = 8.5f;
+// Bench, phone connected (2026-11-30): barometer noise 2.9 Pa at 8.5, 3.4 Pa at 11, 6.1 Pa at 15 dBm (medians).
+constexpr float DEFAULT_TX_DBM = 11.f;
 constexpr float MIN_TX_DBM = 2.f;
 constexpr float MAX_TX_DBM = 19.5f;
 // Stored transmit power, dBm (DEFAULT_TX_DBM until set).
