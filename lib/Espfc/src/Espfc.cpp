@@ -93,6 +93,15 @@ int FAST_CODE_ATTR Espfc::update(bool externalTrigger)
   else
   {
     _sensor.update();
+#if defined(ESPFC_IHA_LINK)
+    // The input reads on gyro iteration 1 of every 2 and the loop on iteration 0 of every loopSync (4 at 2 kHz gyro,
+    // 500 Hz loop): nested, the input would never be read, and the phone's channels (and the RX failsafe) never seen.
+    // On its own timer here.
+    if (_model.state.input.timer.syncTo(_model.state.gyro.timer, 1u))
+    {
+      _input.update();
+    }
+#endif
     if (_model.state.loopTimer.syncTo(_model.state.gyro.timer))
     {
       _controller.update();
@@ -101,10 +110,12 @@ int FAST_CODE_ATTR Espfc::update(bool externalTrigger)
         _mixer.update();
       }
       _blackbox.update();
+#if !defined(ESPFC_IHA_LINK)
       if (_model.state.input.timer.syncTo(_model.state.gyro.timer, 1u))
       {
         _input.update();
       }
+#endif
       if (_model.state.actuatorTimer.check())
       {
         _actuator.update();
