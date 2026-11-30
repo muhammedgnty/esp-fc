@@ -6,6 +6,10 @@
 #include "Hardware.h"
 #include "Utils/Filter.h"
 #include "msp/msp_protocol.h"
+#if defined(ESPFC_IHA_LINK)
+#include "Connect/IhaLink.hpp"
+#include "Hal/IhaNet.hpp"
+#endif
 #include <algorithm>
 #include <charconv>
 #include <cstring>
@@ -1575,6 +1579,39 @@ void Cli::execute(CliCmd& cmd, Stream::Printer& s)
       }
     }
   }
+#if defined(ESPFC_IHA_LINK)
+  else if (std::strcmp(cmd.args[0], "iha_radio") == 0)
+  {
+    // iha_radio            radio and barometer noise
+    // iha_radio tx <dBm>   transmit power, applied at once and stored (2..19.5)
+    if (cmd.args[1] && std::strcmp(cmd.args[1], "tx") == 0 && cmd.args[2])
+    {
+      Hal::IhaRadio::setTxDbm(std::atof(cmd.args[2]));
+    }
+    int8_t rssi = 0;
+    const int clients = Hal::IhaRadio::clients(rssi);
+    const Connect::BaroNoise noise = Connect::IhaLink::baroNoise();
+    s.print("channel: ");
+    s.println(Hal::IhaRadio::CHANNEL);
+    s.print("tx: ");
+    s.print(Hal::IhaRadio::actualTxDbm(), 2);
+    s.print(" dBm (stored ");
+    s.print(Hal::IhaRadio::storedTxDbm(), 2);
+    s.println(")");
+    s.print("clients: ");
+    s.print(clients);
+    s.print(", best rssi ");
+    s.print(rssi);
+    s.println(" dBm");
+    s.print("baro noise: ");
+    s.print(noise.pressurePa, 2);
+    s.print(" Pa, alt ");
+    s.print(noise.altitudeCm, 1);
+    s.print(" cm (window ");
+    s.print(noise.windows);
+    s.println(")");
+  }
+#endif
   else if (std::strcmp(cmd.args[0], "logs") == 0)
   {
     s.print(_model.logger.c_str());

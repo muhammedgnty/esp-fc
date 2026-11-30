@@ -5,6 +5,7 @@
 #include <WiFi.h>
 #include <esp_mac.h>
 #include <esp_random.h>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <esp_timer.h>
@@ -13,7 +14,6 @@
 
 namespace {
 
-constexpr uint8_t AP_CHANNEL = 6;
 constexpr uint8_t AP_MAX_CLIENTS = 3; // phone, a second phone that gets "busy", diagnostics PC
 // DSCP classes (docs/protocol.md §3.8): Wi-Fi WMM sends CS7 / CS6 from the voice queue, ahead of telemetry.
 constexpr int EMERGENCY_TOS = 0xE0; // STOP
@@ -134,6 +134,52 @@ void IhaWifiStore::reset()
   _restartAtUs = IhaNet::nowUs();
 }
 
+namespace IhaRadio {
+
+namespace {
+constexpr const char* NVS_RADIO = "iharadio";
+}
+
+float storedTxDbm()
+{
+  Preferences nvs;
+  nvs.begin(NVS_RADIO, true);
+  const float dbm = nvs.getFloat("tx", DEFAULT_TX_DBM);
+  nvs.end();
+  return dbm < MIN_TX_DBM ? MIN_TX_DBM : (dbm > MAX_TX_DBM ? MAX_TX_DBM : dbm);
+}
+
+float setTxDbm(float dbm)
+{
+  dbm = dbm < MIN_TX_DBM ? MIN_TX_DBM : (dbm > MAX_TX_DBM ? MAX_TX_DBM : dbm);
+  esp_wifi_set_max_tx_power(static_cast<int8_t>(lroundf(dbm * 4)));
+  Preferences nvs;
+  nvs.begin(NVS_RADIO, false);
+  nvs.putFloat("tx", dbm);
+  nvs.end();
+  return actualTxDbm();
+}
+
+float actualTxDbm()
+{
+  int8_t q = 0;
+  return esp_wifi_get_max_tx_power(&q) == ESP_OK ? q * 0.25f : 0.f;
+}
+
+int clients(int8_t& bestRssi)
+{
+  bestRssi = 0;
+  wifi_sta_list_t list;
+  if (esp_wifi_ap_get_sta_list(&list) != ESP_OK) return 0;
+  for (int i = 0; i < list.num; i++)
+  {
+    if (bestRssi == 0 || list.sta[i].rssi > bestRssi) bestRssi = list.sta[i].rssi;
+  }
+  return list.num;
+}
+
+} // namespace IhaRadio
+
 bool IhaNet::bootButtonPressed()
 {
   return digitalRead(BOOT_BUTTON) == LOW;
@@ -149,16 +195,23 @@ bool IhaNet::begin(const IhaWifiStore& wifi)
 {
   WiFi.persistent(false);
   WiFi.mode(WIFI_AP);
+  // Turkey: channels 1-13. Set explicitly so channel 12 is allowed whatever the SDK's default country is.
+  wifi_country_t country = {};
+  memcpy(country.cc, "TR", 3);
+  country.schan = 1;
+  country.nchan = 13;
+  country.policy = WIFI_COUNTRY_POLICY_MANUAL;
+  esp_wifi_set_country(&country);
   strncpy(_ssid, wifi.ssid(), sizeof(_ssid) - 1);
   // Setup mode is an open network: the app shows the generated password and sets the real one (protocol.md §2.6).
-  if (!WiFi.softAP(_ssid, wifi.password(), AP_CHANNEL, 0, AP_MAX_CLIENTS)) return false;
+  if (!WiFi.softAP(_ssid, wifi.password(), IhaRadio::CHANNEL, 0, AP_MAX_CLIENTS)) return false;
   // Power save adds tens of ms of latency on the control link.
   esp_wifi_set_ps(WIFI_PS_NONE);
   // 20 MHz: 40 MHz trades range and noise margin for speed this link does not need.
   esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW_HT20);
-  // Full power (19.5 dBm) disturbs the barometer next to the board: pressure noise 17 Pa (about 1.5 m),
-  // 4 Pa at 8.5 dBm (measured with a BMP280 module, 2026-10-14). The pilot is near the drone anyway.
-  WiFi.setTxPower(WIFI_POWER_8_5dBm);
+  // Full power (19.5 dBm) disturbed the barometer next to the board: pressure noise 17 Pa (about 1.5 m),
+  // 4 Pa at 8.5 dBm (BMP280 module, 2026-10-14). Default 8.5 dBm; tuned with `iha_radio tx <dBm>`.
+  esp_wifi_set_max_tx_power(static_cast<int8_t>(lroundf(IhaRadio::storedTxDbm() * 4)));
 
   _server = openSocket(SOCK_STREAM, iha::ProtocolConfig::kTcpPort);
   _udp = openSocket(SOCK_DGRAM, iha::ProtocolConfig::kUdpPort);

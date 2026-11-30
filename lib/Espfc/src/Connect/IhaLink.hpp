@@ -53,6 +53,15 @@ private:
   float _armHeight = 0.f;
 };
 
+// Barometer noise over the last window (bench tuning of the radio, CLI `iha_radio`): standard deviation of the
+// raw pressure and of the filtered altitude esp-fc flies with.
+struct BaroNoise
+{
+  float pressurePa = 0.f;
+  float altitudeCm = 0.f;
+  uint32_t windows = 0; // finished windows since boot; 0: nothing measured yet
+};
+
 // Runs the phone link in its own task: Wi-Fi access point, session, MAVLink, 50 Hz vehicle tick.
 class IhaLink
 {
@@ -75,6 +84,20 @@ private:
   Hal::IhaWifiStore _wifi;
   uint64_t _bootPressedUs = 0;
   void checkResetButton(uint64_t now);
+  void sampleBaro();
+  static constexpr int BARO_WINDOW = 150; // 3 s of 50 Hz ticks
+  double _baroSum[2] = {0, 0};
+  double _baroSq[2] = {0, 0};
+  int _baroCount = 0;
+  static BaroNoise _baroNoise;
+
+public:
+  static BaroNoise baroNoise()
+  {
+    return _baroNoise;
+  }
+
+private:
   static constexpr uint64_t RESET_HOLD_US = 5000000;
   iha::Protocol _protocol;
   uint64_t _lastDiagUs = 0;

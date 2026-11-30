@@ -53,6 +53,23 @@ private:
   uint64_t _restartAtUs = 0;
 };
 
+// Radio settings tuned on the bench from the CLI (`iha_radio`), kept in flash apart from the network name and
+// password, so a Wi-Fi reset (BOOT button) does not change them.
+namespace IhaRadio {
+constexpr uint8_t CHANNEL = 12;
+constexpr float DEFAULT_TX_DBM = 8.5f;
+constexpr float MIN_TX_DBM = 2.f;
+constexpr float MAX_TX_DBM = 19.5f;
+// Stored transmit power, dBm (DEFAULT_TX_DBM until set).
+float storedTxDbm();
+// Clamps, applies at once and stores; returns what the radio actually uses, dBm.
+float setTxDbm(float dbm);
+// What the radio uses now, dBm.
+float actualTxDbm();
+// Connected clients (phone, PC): count and the strongest signal as received here, dBm (0 without clients).
+int clients(int8_t& bestRssi);
+} // namespace IhaRadio
+
 // Network side of the phone link: own Wi-Fi access point, TCP session, MAVLink and diagnostics over UDP.
 class IhaNet : public iha::Transport
 {

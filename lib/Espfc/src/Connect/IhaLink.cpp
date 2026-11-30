@@ -202,6 +202,34 @@ void IhaLink::onText(void* ctx, const char* text)
   iha::Protocol::simText(&self->_protocol, text);
 }
 
+BaroNoise IhaLink::_baroNoise;
+
+void IhaLink::sampleBaro()
+{
+  if (!_model.baroActive()) return;
+  const double v[2] = {_model.state.baro.pressureRaw, _model.state.baro.altitude * 100.0};
+  for (int i = 0; i < 2; i++)
+  {
+    _baroSum[i] += v[i];
+    _baroSq[i] += v[i] * v[i];
+  }
+  if (++_baroCount < BARO_WINDOW) return;
+  float sd[2];
+  for (int i = 0; i < 2; i++)
+  {
+    const double mean = _baroSum[i] / _baroCount;
+    const double var = _baroSq[i] / _baroCount - mean * mean;
+    sd[i] = var > 0 ? static_cast<float>(std::sqrt(var)) : 0.f;
+    _baroSum[i] = _baroSq[i] = 0;
+  }
+  _baroCount = 0;
+  BaroNoise n;
+  n.pressurePa = sd[0];
+  n.altitudeCm = sd[1];
+  n.windows = _baroNoise.windows + 1;
+  _baroNoise = n;
+}
+
 void IhaLink::taskMain(void* arg)
 {
   static_cast<IhaLink*>(arg)->run();
@@ -232,6 +260,7 @@ void IhaLink::run()
     {
       Utils::Stats::Measure measure(_model.state.stats, COUNTER_IHA_LINK);
       checkResetButton(now);
+      sampleBaro();
       _protocol.tick(now);
       nextTick += tickUs;
       // After a long stall do not try to catch up tick by tick.
