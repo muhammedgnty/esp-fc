@@ -28,7 +28,7 @@ iha::ProtocolConfig protocolConfig()
 
 const char* armBlockReason(uint32_t flags)
 {
-  if (flags & ARMING_DISABLED_NO_GYRO) return "gyro yok";
+  if (flags & ARMING_DISABLED_NO_GYRO) return "gyro yok / I2C hatası";
   if (flags & (ARMING_DISABLED_CALIBRATING | ARMING_DISABLED_ACC_CALIBRATION)) return "kalibrasyon sürüyor";
   if (flags & ARMING_DISABLED_CLI) return "CLI açık";
   if (flags & ARMING_DISABLED_MSP) return "Configurator bağlı";
@@ -37,6 +37,7 @@ const char* armBlockReason(uint32_t flags)
   if (flags & ARMING_DISABLED_ANGLE) return "araç eğik";
   if (flags & ARMING_DISABLED_THROTTLE) return "gaz yüksek";
   if (flags & (ARMING_DISABLED_FAILSAFE | ARMING_DISABLED_RX_FAILSAFE)) return "failsafe";
+  if (flags == ARMING_DISABLED_ARM_SWITCH) return "arm anında anlık bir engel vardı, tekrar deneyin";
   return nullptr;
 }
 
@@ -70,11 +71,14 @@ void FcVehicle::syncArming(uint32_t dtMs)
   if (!isArmed())
   {
     _armPendingMs = 0;
+    _armRetries = 0;
+    _armToggleTicks = 0;
     _wasArmed = false;
     return;
   }
   if (_fcArmed)
   {
+    _armRetries = 0;
     if (!_wasArmed) _armHeight = _model.state.altitude.height;
     _wasArmed = true;
     return;
@@ -85,9 +89,19 @@ void FcVehicle::syncArming(uint32_t dtMs)
     return;
   }
   _armPendingMs += dtMs;
+  // esp-fc latches ARM_SWITCH when another block was active for a moment as the arm channel went up (a single I2C
+  // error is enough), and keeps it while the channel stays up. Like a pilot flipping the switch: take the arm channel
+  // down for a few ticks and try again. Only for that latch alone: a real block is reported below.
+  const uint32_t flags = _model.state.mode.armingDisabledFlags;
+  if (flags == ARMING_DISABLED_ARM_SWITCH && _armRetries < ARM_RETRIES && _armPendingMs >= ARM_RETRY_AFTER_MS)
+  {
+    _armRetries++;
+    _armToggleTicks = ARM_TOGGLE_TICKS;
+    _armPendingMs = 0;
+    return;
+  }
   if (_armPendingMs < ARM_TIMEOUT_MS) return;
   char text[64];
-  const uint32_t flags = _model.state.mode.armingDisabledFlags;
   const char* reason = armBlockReason(flags);
   if (reason)
   {
@@ -116,6 +130,11 @@ void FcVehicle::step(uint32_t dtMs)
   {
     rc.us[iha::RcChannels::kThrottle] = iha::RcChannels::throttleUs(sensors.throttle);
   }
+  if (_armToggleTicks > 0)
+  {
+    rc.us[iha::RcChannels::kAux1] = iha::RcChannels::kArmOff; // arm switch briefly off, see syncArming
+    _armToggleTicks--;
+  }
   std::copy(rc.us, rc.us + iha::RcChannels::kCount, _channels);
   _input.publish(_channels, Device::Input::InputIha::CHANNELS);
 }
@@ -132,6 +151,11 @@ iha::VehicleTelemetry FcVehicle::telemetry() const
   t.throttle = climbRateControl() ? measuredThrottle() : commandThrottle();
   t.batteryMv = std::max(0.f, _model.state.battery.voltage * 1000.f);
   t.armingDisabled = _model.state.mode.armingDisabledFlags;
+  // For the app's hologram: the attitude esp-fc estimates from the MPU-6050 (radians).
+  t.hasAttitude = true;
+  t.roll = _model.state.attitude.euler[AXIS_ROLL];
+  t.pitch = _model.state.attitude.euler[AXIS_PITCH];
+  t.yaw = _model.state.attitude.euler[AXIS_YAW];
   return t;
 }
 
