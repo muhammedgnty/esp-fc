@@ -28,7 +28,7 @@ public:
   void sendDiag(const char* line);
 
   void sendLine(const char* line) override;
-  void sendDatagram(const uint8_t* data, size_t len) override;
+  void sendDatagram(const uint8_t* data, size_t len, iha::Traffic traffic) override;
 
   static uint64_t nowUs();
 
@@ -43,6 +43,7 @@ private:
   char _ssid[16] = {0};
   int _server = -1;
   int _udp = -1;
+  int _udpCommand = -1; // command answers to the same app port, marked for the Wi-Fi voice queue
   int _diag = -1;
   int _discovery = -1;
   int _emergency = -1;

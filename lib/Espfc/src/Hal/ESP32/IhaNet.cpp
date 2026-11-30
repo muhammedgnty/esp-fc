@@ -12,8 +12,9 @@ namespace {
 
 constexpr uint8_t AP_CHANNEL = 6;
 constexpr uint8_t AP_MAX_CLIENTS = 3; // phone, a second phone that gets "busy", diagnostics PC
-// DSCP CS7: Wi-Fi WMM puts it in the voice queue, ahead of everything else on the air.
-constexpr int EMERGENCY_TOS = 0xE0;
+// DSCP classes (docs/protocol.md §3.8): Wi-Fi WMM sends CS7 / CS6 from the voice queue, ahead of telemetry.
+constexpr int EMERGENCY_TOS = 0xE0; // STOP
+constexpr int COMMAND_TOS = 0xC0;   // COMMAND_ACK, STATUSTEXT
 
 int openSocket(int type, uint16_t port)
 {
@@ -55,7 +56,7 @@ public:
     sendAll(_fd, line, strlen(line));
     sendAll(_fd, "\n", 1);
   }
-  void sendDatagram(const uint8_t*, size_t) override {}
+  void sendDatagram(const uint8_t*, size_t, iha::Traffic) override {}
 
 private:
   int _fd;
@@ -91,6 +92,9 @@ bool IhaNet::begin(const char* password)
   _emergency = openSocket(SOCK_DGRAM, iha::ProtocolConfig::kEmergencyPort);
   if (_server < 0 || _udp < 0 || _diag < 0 || _discovery < 0 || _emergency < 0) return false;
   setsockopt(_emergency, IPPROTO_IP, IP_TOS, &EMERGENCY_TOS, sizeof(EMERGENCY_TOS));
+  _udpCommand = socket(AF_INET, SOCK_DGRAM, 0);
+  if (_udpCommand < 0) return false;
+  setsockopt(_udpCommand, IPPROTO_IP, IP_TOS, &COMMAND_TOS, sizeof(COMMAND_TOS));
   // Scans arrive as broadcasts; lwIP may only deliver those to sockets that ask for them.
   const int one = 1;
   setsockopt(_discovery, SOL_SOCKET, SO_BROADCAST, &one, sizeof(one));
@@ -267,14 +271,15 @@ void IhaNet::sendLine(const char* line)
   sendAll(_client, out, len + 1);
 }
 
-void IhaNet::sendDatagram(const uint8_t* data, size_t len)
+void IhaNet::sendDatagram(const uint8_t* data, size_t len, iha::Traffic traffic)
 {
   if (_appPort == 0) return;
   sockaddr_in to{};
   to.sin_family = AF_INET;
   to.sin_addr.s_addr = _clientIp;
   to.sin_port = htons(_appPort);
-  sendto(_udp, data, len, 0, reinterpret_cast<sockaddr*>(&to), sizeof(to));
+  const int fd = traffic == iha::Traffic::Command ? _udpCommand : _udp;
+  sendto(fd, data, len, 0, reinterpret_cast<sockaddr*>(&to), sizeof(to));
 }
 
 void IhaNet::sendDiag(const char* line)
