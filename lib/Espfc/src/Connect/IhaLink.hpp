@@ -19,6 +19,8 @@ public:
 
   void step(uint32_t dtMs = kTickMs) override;
   iha::VehicleTelemetry telemetry() const override;
+  bool startLevelCalibration() override;
+  bool levelCalibrationFinished() override;
 
   // Last channels sent to esp-fc.
   const uint16_t* channels() const
@@ -47,6 +49,7 @@ private:
   uint32_t _armPendingMs = 0;
   bool _fcArmed = false;
   bool _wasArmed = false;
+  bool _levelCalibrating = false;
   float _armHeight = 0.f;
 };
 

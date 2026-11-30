@@ -145,6 +145,22 @@ void FcVehicle::step(uint32_t dtMs)
   _input.publish(_channels, Device::Input::InputIha::CHANNELS);
 }
 
+// esp-fc's gyro calibration measures the accelerometer too (the board must rest level) and saves the result.
+bool FcVehicle::startLevelCalibration()
+{
+  if (_model.isModeActive(MODE_ARMED) || _model.calibrationActive() || !_model.accelActive()) return false;
+  _model.calibrateGyro();
+  _levelCalibrating = true;
+  return true;
+}
+
+bool FcVehicle::levelCalibrationFinished()
+{
+  if (!_levelCalibrating || _model.calibrationActive()) return false;
+  _levelCalibrating = false;
+  return true;
+}
+
 iha::VehicleTelemetry FcVehicle::telemetry() const
 {
   iha::VehicleTelemetry t;
