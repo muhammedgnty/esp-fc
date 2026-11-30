@@ -182,7 +182,7 @@ void IhaNet::closeSession(iha::Protocol& protocol)
   protocol.onSessionClosed();
 }
 
-void IhaNet::poll(iha::Protocol& protocol, uint32_t timeoutMs)
+void IhaNet::poll(iha::Protocol& protocol, uint32_t timeoutMs, Utils::Stats& stats)
 {
   fd_set fds;
   FD_ZERO(&fds);
@@ -199,6 +199,7 @@ void IhaNet::poll(iha::Protocol& protocol, uint32_t timeoutMs)
   }
   timeval tv{static_cast<time_t>(timeoutMs / 1000), static_cast<suseconds_t>((timeoutMs % 1000) * 1000)};
   if (select(maxFd + 1, &fds, nullptr, nullptr, &tv) <= 0) return;
+  Utils::Stats::Measure measure(stats, COUNTER_IHA_LINK);
   const uint64_t now = nowUs();
 
   // Priority: STOP, then the session, then commands and sticks (docs/protocol.md §3.7).

@@ -87,7 +87,7 @@ float Stats::getTotalLoad() const
   float ret = 0;
   for (size_t i = 0; i < COUNTER_COUNT; i++)
   {
-    if (i == COUNTER_CPU_0 || i == COUNTER_CPU_1) continue;
+    if (i == COUNTER_CPU_0 || i == COUNTER_CPU_1 || i == COUNTER_IHA_LINK) continue;
     ret += getLoad((StatCounter)i);
   }
   return ret;
@@ -98,7 +98,7 @@ float Stats::getTotalTime() const
   float ret = 0;
   for (size_t i = 0; i < COUNTER_COUNT; i++)
   {
-    if (i == COUNTER_CPU_0 || i == COUNTER_CPU_1) continue;
+    if (i == COUNTER_CPU_0 || i == COUNTER_CPU_1 || i == COUNTER_IHA_LINK) continue;
     ret += getTime((StatCounter)i);
   }
   return ret;
@@ -148,6 +148,7 @@ const char* Stats::getName(StatCounter c) const
     case COUNTER_ACTUATOR: return "  rx_a";
     case COUNTER_SERIAL: return "serial";
     case COUNTER_WIFI: return "  wifi";
+    case COUNTER_IHA_LINK: return "   iha";
     case COUNTER_BATTERY: return "   bat";
     case COUNTER_TELEMETRY: return "   tlm";
     case COUNTER_CPU_0: return " cpu_0";

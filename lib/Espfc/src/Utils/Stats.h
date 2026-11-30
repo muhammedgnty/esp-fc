@@ -36,6 +36,7 @@ enum StatCounter
   COUNTER_GPS_READ,
   COUNTER_CPU_0,
   COUNTER_CPU_1,
+  COUNTER_IHA_LINK, // phone link task (other core than the flight loop), not part of the totals
   COUNTER_COUNT
 };
 

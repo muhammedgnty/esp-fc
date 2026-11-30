@@ -161,7 +161,9 @@ iha::VehicleTelemetry FcVehicle::telemetry() const
   t.hasAttitude = true;
   t.roll = _model.state.attitude.euler[AXIS_ROLL];
   t.pitch = -_model.state.attitude.euler[AXIS_PITCH]; // esp-fc: nose down positive; MAVLink: nose up
-  t.yaw = _model.state.attitude.euler[AXIS_YAW];
+  // esp-fc's frame has pitch and yaw the other way round from MAVLink's (Betaflight's MSP_ATTITUDE negates yaw
+  // too). Flipping only one of them mirrors the rotation, which shows at ±90° pitch as a model spinning around.
+  t.yaw = -_model.state.attitude.euler[AXIS_YAW];
   return t;
 }
 
@@ -212,6 +214,7 @@ void IhaLink::run()
     if (_wifi.restartDue(now)) Hal::IhaNet::restart();
     if (now >= nextTick)
     {
+      Utils::Stats::Measure measure(_model.state.stats, COUNTER_IHA_LINK);
       checkResetButton(now);
       _protocol.tick(now);
       nextTick += tickUs;
@@ -220,7 +223,7 @@ void IhaLink::run()
       if (now - _lastDiagUs >= DIAG_INTERVAL_US) sendDiag(now);
       continue;
     }
-    _net.poll(_protocol, static_cast<uint32_t>((nextTick - now + 999) / 1000));
+    _net.poll(_protocol, static_cast<uint32_t>((nextTick - now + 999) / 1000), _model.state.stats);
   }
 }
 

@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include "Utils/Stats.h"
 #include <vehicle_protocol.h>
 
 namespace Espfc::Hal {
@@ -70,8 +71,9 @@ public:
     return _ssid;
   }
 
-  // Waits at most timeoutMs for traffic and hands it to the protocol.
-  void poll(iha::Protocol& protocol, uint32_t timeoutMs);
+  // Waits at most timeoutMs for traffic and hands it to the protocol. The handling (not the wait) is measured in
+  // `stats` as the phone link's load.
+  void poll(iha::Protocol& protocol, uint32_t timeoutMs, Utils::Stats& stats);
 
   // A line for the PC diagnostics tool, sent to whoever last sent a datagram to DIAG_PORT.
   void sendDiag(const char* line);
