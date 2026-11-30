@@ -50,8 +50,9 @@ class IhaLink
 public:
   IhaLink(Model& model, Device::Input::InputIha& input);
 
-  // Starts the task; call after everything else is up.
-  void begin();
+  // Starts the task; call after everything else is up. commsCore0: the flight loop has core 1 to itself, so the
+  // link goes next to the Wi-Fi driver on core 0; otherwise core 1 beside the gyro task, which preempts it.
+  void begin(bool commsCore0);
 
 private:
   static void taskMain(void* arg);

@@ -30,10 +30,14 @@ bool ISR_CODE_ATTR gyroTimerIsr(void* args)
   return Task::notifyFromIsr(gyroTaskHandle);
 }
 
+void pidTask(void* pvParameters);
+
 void gyroTask(void* pvParameters)
 {
   gyroTaskHandle = Task::currentHandle();
   espfc.begin();
+  // The core split is decided in begin(): a second task only when the gyro loop is too fast for one core.
+  if (espfc.splitCores()) Task::create(pidTask, "pidTask", 8192, nullptr, Task::Priority::Low, 0);
   espfc.beginGyroTimer(gyroTimerIsr);
   while (true)
   {
@@ -54,8 +58,7 @@ void setup()
 {
   Task::disableIdleWatchdog();
   espfc.load();
-  Task::create(gyroTask, "gyroTask", 8192, nullptr, Task::Priority::High, 1);
-  Task::create(pidTask, "pidTask", 8192, nullptr, Task::Priority::Low, 0);
+  Task::create(gyroTask, "gyroTask", 8192, nullptr, Task::Priority::High, 1); // starts pidTask when needed
   Task::exitCurrent(); // delete arduino loop task
 }
 

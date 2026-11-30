@@ -140,11 +140,11 @@ IhaLink::IhaLink(Model& model, Device::Input::InputIha& input)
 {
 }
 
-void IhaLink::begin()
+void IhaLink::begin(bool commsCore0)
 {
   _vehicle.setTextCallback(onText, this);
-  // Core 1 next to the gyro task, which preempts it; core 0 runs the pid loop and Wi-Fi.
-  Hal::Task::create(taskMain, "ihaLink", 8192, this, Hal::Task::Priority::Low, Hal::CORE_COUNT > 1 ? 1 : 0);
+  const uint8_t core = commsCore0 || Hal::CORE_COUNT < 2 ? 0 : 1;
+  Hal::Task::create(taskMain, "ihaLink", 8192, this, Hal::Task::Priority::Low, core);
 }
 
 void IhaLink::onText(void* ctx, const char* text)

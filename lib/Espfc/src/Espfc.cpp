@@ -6,6 +6,10 @@
 
 namespace Espfc {
 
+#if defined(ESPFC_IHA_LINK)
+static constexpr int32_t IHA_SINGLE_CORE_MAX_LOOP_HZ = 2000;
+#endif
+
 Espfc::Espfc()
     : _hardware{_model}, _controller{_model}, _telemetry{_model}, _input{_model, _telemetry}, _actuator{_model},
       _sensor{_model}, _mixer{_model}, _blackbox{_model}, _buzzer{_model}, _serial{_model, _telemetry}
@@ -42,7 +46,12 @@ int Espfc::begin()
   _blackbox.begin(); // requires _serial.begin(), _actuator.begin()
   _buzzer.begin();
 #if defined(ESPFC_IHA_LINK)
-  _ihaLink.begin(); // requires _input.begin(), _mixer.begin()
+  // Up to 2 kHz one core runs the whole flight loop (gyro, PID, mixer, motors) and the other is left to Wi-Fi and
+  // the phone link, so radio bursts never delay the loop. A faster gyro needs esp-fc's split: one core reads, the
+  // other computes, the link runs as low priority beside the gyro task.
+  _split = Hal::MULTI_CORE && _model.state.loopRate > IHA_SINGLE_CORE_MAX_LOOP_HZ;
+  _model.logger.info().log("CORES").log(_model.state.loopRate).logln(_split ? "split" : "flight core 1, link core 0");
+  _ihaLink.begin(!_split); // requires _input.begin(), _mixer.begin()
 #endif
 
   _model.state.buzzer.push(BUZZER_SYSTEM_INIT);
@@ -69,7 +78,7 @@ int FAST_CODE_ATTR Espfc::update(bool externalTrigger)
   }
   Utils::Stats::Measure measure(_model.state.stats, COUNTER_CPU_0);
 
-  if constexpr (Hal::MULTI_CORE)
+  if (_split)
   {
     _sensor.read();
     if (_model.state.input.timer.syncTo(_model.state.gyro.timer, 1u))
@@ -115,7 +124,7 @@ int FAST_CODE_ATTR Espfc::update(bool externalTrigger)
 // other task
 int FAST_CODE_ATTR Espfc::updateOther()
 {
-  if constexpr (Hal::MULTI_CORE)
+  if (_split)
   {
     Event e;
     if (!_model.appQueue.pop(e))

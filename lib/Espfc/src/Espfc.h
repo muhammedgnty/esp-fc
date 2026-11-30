@@ -25,6 +25,12 @@ public:
   int update(bool externalTrigger = false);
   int updateOther();
 
+  // Gyro / PID split over two cores (esp-fc's layout) or the whole flight loop on one; decided in begin().
+  bool splitCores() const
+  {
+    return _split;
+  }
+
   int getGyroInterval() const
   {
     return _model.state.gyro.timer.interval;
@@ -51,6 +57,7 @@ private:
   Connect::IhaLink _ihaLink;
 #endif
   uint32_t _loop_next;
+  bool _split = Hal::MULTI_CORE;
 };
 
 } // namespace Espfc
