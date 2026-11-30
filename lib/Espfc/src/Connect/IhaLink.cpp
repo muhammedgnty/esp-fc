@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <esp_random.h>
 #include <rc_channels.h>
 
 #define ESPFC_IHA_VERSION "iha 0.1.0"
@@ -24,6 +25,7 @@ iha::ProtocolConfig protocolConfig()
 {
   iha::ProtocolConfig c;
   c.firmware = "esp-fc " ESPFC_IHA_VERSION;
+  c.fillRandom = esp_fill_random; // hardware RNG (Wi-Fi is on, so it is a true random source)
   return c;
 }
 
