@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <esp_random.h>
 #include <rc_channels.h>
+#include <session_crypto.h>
 
 #if defined(ESPFC_IHA_BOAT)
 #define ESPFC_IHA_VERSION "ida 0.1.0"
@@ -260,6 +261,15 @@ void IhaLink::run()
 {
   _wifi.load();
   const bool ok = _net.begin(_wifi);
+  {
+    uint8_t id[32];
+    Hal::IhaIdentity::load(id); // after Wi-Fi is up: the random source is then truly random
+    _protocol.setIdentity(id);
+    iha::crypto::wipe(id, sizeof(id));
+    char hex[65];
+    iha::crypto::toHex(_protocol.identity(), 8, hex);
+    _model.logger.info().log("IHA KIMLIK").logln(hex); // first 8 bytes, as the app shows it
+  }
   _protocol.setWifiSettings(&_wifi);
   _model.logger.info().log("IHA AP").log(_net.ssid()).logln(ok);
   if (_wifi.setupMode())
@@ -286,7 +296,9 @@ void IhaLink::run()
       nextTick += tickUs;
       // After a long stall do not try to catch up tick by tick.
       if (now > nextTick + 100000) nextTick = now + tickUs;
-      if (now - _lastDiagUs >= DIAG_INTERVAL_US) sendDiag(now);
+      // Bench diagnostics (iha_diag.py) for anyone on the Wi-Fi while disarmed; in flight only to the session's phone:
+      // nobody else learns where the vehicle is or what it does.
+      if (now - _lastDiagUs >= DIAG_INTERVAL_US && (!_vehicle.isArmed() || _net.diagToSessionPhone())) sendDiag(now);
       continue;
     }
     _net.poll(_protocol, static_cast<uint32_t>((nextTick - now + 999) / 1000), _model.state.stats);

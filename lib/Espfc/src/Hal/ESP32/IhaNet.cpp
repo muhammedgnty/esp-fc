@@ -194,6 +194,22 @@ int clients(int8_t& bestRssi)
 
 } // namespace IhaRadio
 
+namespace IhaIdentity {
+
+void load(uint8_t secret[32])
+{
+  Preferences nvs;
+  nvs.begin("ihaid", false);
+  if (nvs.getBytes("sk", secret, 32) != 32)
+  {
+    esp_fill_random(secret, 32); // hardware RNG; Wi-Fi is up, so it is a true random source
+    nvs.putBytes("sk", secret, 32);
+  }
+  nvs.end();
+}
+
+} // namespace IhaIdentity
+
 #if defined(ESPFC_IHA_BOAT)
 namespace IhaBoat {
 
@@ -313,9 +329,10 @@ void IhaNet::poll(iha::Protocol& protocol, uint32_t timeoutMs, Utils::Stats& sta
     const int c = accept(_server, reinterpret_cast<sockaddr*>(&peer), &len);
     if (c >= 0)
     {
-      // The app behind a silent session crashed or left the Wi-Fi; let the new one in.
-      if (_client >= 0 && protocol.sessionIdle(now)) closeSession(protocol);
-      if (_client >= 0)
+      // The app behind a silent session crashed or left the Wi-Fi; let the new one in. While armed only the same
+      // phone (iha::Protocol::admitsSession).
+      const bool sameApp = _clientIp == 0 || peer.sin_addr.s_addr == _clientIp;
+      if (!protocol.admitsSession(_client >= 0, sameApp, now))
       {
         OneShot busy(c);
         iha::Protocol::rejectBusy(busy);
@@ -323,6 +340,7 @@ void IhaNet::poll(iha::Protocol& protocol, uint32_t timeoutMs, Utils::Stats& sta
       }
       else
       {
+        if (_client >= 0) closeSession(protocol);
         const int one = 1;
         setsockopt(c, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
         fcntl(c, F_SETFL, fcntl(c, F_GETFL, 0) | O_NONBLOCK);
@@ -342,8 +360,12 @@ void IhaNet::poll(iha::Protocol& protocol, uint32_t timeoutMs, Utils::Stats& sta
     uint8_t buf[512];
     for (;;)
     {
-      const int n = recv(_udp, buf, sizeof(buf), MSG_DONTWAIT);
+      sockaddr_in peer{};
+      socklen_t len = sizeof(peer);
+      const int n = recvfrom(_udp, buf, sizeof(buf), MSG_DONTWAIT, reinterpret_cast<sockaddr*>(&peer), &len);
       if (n <= 0) break;
+      // Only the session's phone. The signature already keeps everyone else out; this saves parsing their packets.
+      if (_clientIp == 0 || peer.sin_addr.s_addr != _clientIp) continue;
       protocol.onDatagram(buf, static_cast<size_t>(n), now);
     }
   }
@@ -395,7 +417,8 @@ void IhaNet::answerDiscovery(const iha::Protocol& protocol, uint64_t now)
   {
     const int n = recvfrom(_discovery, in, sizeof(in), MSG_DONTWAIT, reinterpret_cast<sockaddr*>(&peer), &len);
     if (n <= 0) break;
-    const bool busy = _client >= 0 && !protocol.sessionIdle(now);
+    const bool sameApp = _clientIp == 0 || peer.sin_addr.s_addr == _clientIp;
+    const bool busy = !protocol.admitsSession(_client >= 0, sameApp, now);
     const size_t reply = protocol.discoveryReply(in, static_cast<size_t>(n), _ssid, busy, out, sizeof(out));
     if (reply > 0) sendto(_discovery, out, reply, 0, reinterpret_cast<sockaddr*>(&peer), len);
     len = sizeof(peer);

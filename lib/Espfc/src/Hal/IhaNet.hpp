@@ -77,6 +77,13 @@ float actualTxDbm();
 int clients(int8_t& bestRssi);
 } // namespace IhaRadio
 
+// The vehicle's permanent identity for the session handshake (docs/protocol.md §3.10): an X25519 secret made from
+// the hardware random source on first start and kept in flash. Not touched by a Wi-Fi reset; the app remembers the
+// public key and warns when it changes (a different board, or a full flash erase).
+namespace IhaIdentity {
+void load(uint8_t secret[32]);
+} // namespace IhaIdentity
+
 #if defined(ESPFC_IHA_BOAT)
 // How the boat's outputs are wired (CLI `iha_boat`), kept in flash. Read at boot: esp-fc sets its outputs up from it
 // before they start, so a change needs a restart.
@@ -135,6 +142,15 @@ private:
   uint32_t _clientIp = 0;
   uint16_t _appPort = 0;
   uint32_t _diagIp = 0;
+
+public:
+  // The diagnostics listener is the session's phone (diagnostics in flight go only there).
+  bool diagToSessionPhone() const
+  {
+    return _diagIp != 0 && _diagIp == _clientIp;
+  }
+
+private:
   uint16_t _diagPort = 0;
   char _line[MAX_LINE + 2];
   size_t _lineLen = 0;
