@@ -57,6 +57,12 @@ private:
   bool _levelCalibrating = false;
   float _armHeight = 0.f;
   iha::BoatConfig _boat; // İDA only: how the outputs are wired
+
+public:
+  // The accelerometer in the GPS estimate (CLI iha_nav accel on|off; on by default, used only with a compass).
+  bool _accelForNav = true;
+
+private:
 };
 
 // Barometer noise over the last window (bench tuning of the radio, CLI `iha_radio`): standard deviation of the
@@ -96,11 +102,17 @@ private:
   double _baroSq[2] = {0, 0};
   int _baroCount = 0;
   static BaroNoise _baroNoise;
+  static IhaLink* _running;
 
 public:
   static BaroNoise baroNoise()
   {
     return _baroNoise;
+  }
+  // CLI iha_nav: the running link's vehicle (null before begin()).
+  static FcVehicle* vehicle()
+  {
+    return _running ? &_running->_vehicle : nullptr;
   }
 
 private:

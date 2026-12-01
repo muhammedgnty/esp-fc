@@ -199,6 +199,28 @@ iha::VehicleTelemetry FcVehicle::telemetry() const
   // esp-fc's frame has pitch and yaw the other way round from MAVLink's (Betaflight's MSP_ATTITUDE negates yaw
   // too). Flipping only one of them mirrors the rotation, which shows at ±90° pitch as a model spinning around.
   t.yaw = -_model.state.attitude.euler[AXIS_YAW];
+
+  // GPS (esp-fc's u-blox driver, docs/protocol.md §9).
+  const auto& g = _model.state.gps;
+  t.gps.present = g.present;
+  t.gps.fixType = g.fix ? 3 : (g.fixType >= 2 ? 2 : (g.present ? 1 : 0));
+  t.gps.sats = g.numSats;
+  t.gps.lat = g.location.raw.lat;
+  t.gps.lon = g.location.raw.lon;
+  t.gps.altMm = g.location.raw.height;
+  t.gps.velN = g.velocity.raw.north;
+  t.gps.velE = g.velocity.raw.east;
+  t.gps.velD = g.velocity.raw.down;
+  t.gps.hAccMm = g.accuracy.horizontal;
+  t.gps.seq = g.lastMsgTs; // changes with every solution
+  // Earth-frame acceleration for the estimate between fixes, only with a compass: without one esp-fc's yaw drifts
+  // and "north" turns with it. esp-fc's world frame is taken as x north, y west, z up (TO BE CHECKED on the board:
+  // CLI iha_nav, slide the board north and east).
+  if (_model.magActive() && _accelForNav)
+  {
+    t.accelN = _model.state.accel.world.x;
+    t.accelE = -_model.state.accel.world.y;
+  }
   return t;
 }
 
@@ -209,6 +231,7 @@ IhaLink::IhaLink(Model& model, Device::Input::InputIha& input)
 
 void IhaLink::begin(bool commsCore0)
 {
+  _running = this;
 #if defined(ESPFC_IHA_BOAT)
   _vehicle.setBoatConfig(Hal::IhaBoat::load()); // not in the constructor: flash is not ready that early
 #endif
@@ -225,6 +248,7 @@ void IhaLink::onText(void* ctx, const char* text)
 }
 
 BaroNoise IhaLink::_baroNoise;
+IhaLink* IhaLink::_running = nullptr;
 
 void IhaLink::sampleBaro()
 {

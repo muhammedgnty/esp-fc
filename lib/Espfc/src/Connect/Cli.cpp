@@ -1638,6 +1638,69 @@ void Cli::execute(CliCmd& cmd, Stream::Printer& s)
     s.print(noise.windows);
     s.println(")");
   }
+  else if (std::strcmp(cmd.args[0], "iha_nav") == 0)
+  {
+    // iha_nav                  GPS, the estimate, home, the earth-frame acceleration (check its directions here)
+    // iha_nav accel on|off     use the accelerometer between GPS fixes (only with a compass)
+    Connect::FcVehicle* v = Connect::IhaLink::vehicle();
+    if (!v)
+    {
+      s.println("link not running");
+      return;
+    }
+    if (cmd.args[1] && std::strcmp(cmd.args[1], "accel") == 0 && cmd.args[2])
+    {
+      v->_accelForNav = std::strcmp(cmd.args[2], "on") == 0;
+    }
+    const iha::VehicleTelemetry t = v->telemetry();
+    const iha::Navigation& n = v->nav;
+    s.print("gps: ");
+    s.print(t.gps.present ? "present" : "none");
+    s.print(", fix ");
+    s.print(t.gps.fixType);
+    s.print(", sats ");
+    s.print(t.gps.sats);
+    s.print(", hacc ");
+    s.print(t.gps.hAccMm / 1000.f, 1);
+    s.println(" m");
+    s.print("estimate: ");
+    s.print(n.valid() ? (n.deadReckoning() ? "dead reckoning" : "gps") : "invalid");
+    s.print(" ");
+    s.print(n.lat() * 1e-7, 7);
+    s.print(" ");
+    s.print(n.lon() * 1e-7, 7);
+    s.print(", vel n ");
+    s.print(n.velN(), 2);
+    s.print(" e ");
+    s.print(n.velE(), 2);
+    s.print(" m/s, err ");
+    s.print(n.accuracyM(), 1);
+    s.println(" m");
+    s.print("home: ");
+    if (n.homeSet())
+    {
+      const iha::LocalNE h = n.toHome();
+      s.print(n.homeLat() * 1e-7, 7);
+      s.print(" ");
+      s.print(n.homeLon() * 1e-7, 7);
+      s.print(", ");
+      s.print(std::sqrt(h.north * h.north + h.east * h.east), 1);
+      s.println(" m away");
+    }
+    else
+    {
+      s.println("not set");
+    }
+    s.print("compass: ");
+    s.print(_model.magActive() ? "yes" : "no");
+    s.print(", accel for nav: ");
+    s.print(v->_accelForNav ? "on" : "off");
+    s.print(", accel n ");
+    s.print(t.accelN, 2);
+    s.print(" e ");
+    s.print(t.accelE, 2);
+    s.println(" m/s2 (slide the board north: n > 0)");
+  }
 #if defined(ESPFC_IHA_BOAT)
   else if (std::strcmp(cmd.args[0], "iha_boat") == 0)
   {

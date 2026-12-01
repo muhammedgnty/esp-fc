@@ -1152,6 +1152,12 @@ public:
     if (baro.dev == BARO_NONE) baro.dev = BARO_DEFAULT;
     // Armed means the props turn: never stop the motors at low throttle.
     featureMask &= ~FEATURE_MOTOR_STOP;
+#ifdef ESPFC_SERIAL_2
+    // GPS (u-blox, e.g. BN-880) on UART2 (GPIO 16 RX, 17 TX): esp-fc finds its baud rate and sets it up. Without a
+    // module it only keeps looking; the phone link reports GPS only once one answers (docs/protocol.md §9).
+    serial[SERIAL_UART_2].functionMask = SERIAL_FUNCTION_GPS;
+    featureMask |= FEATURE_GPS;
+#endif
     // Idle at least 8 % (1080 us with PWM): 5.5 % sits at the start threshold of our calibrated PWM ESC, where the
     // motor sometimes does not turn or stutters. May be raised in the Configurator, not lowered below this.
     if (output.motorIdle < IHA_MIN_MOTOR_IDLE) output.motorIdle = IHA_MIN_MOTOR_IDLE;
