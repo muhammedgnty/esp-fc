@@ -1146,29 +1146,8 @@ public:
   // configuration cannot break arming or flight modes.
   void ihaPreset()
   {
-    auto set = [this](size_t i, FlightMode id, int ch, int16_t min, int16_t max) {
-      conditions[i].id = id;
-      conditions[i].ch = ch;
-      conditions[i].min = min;
-      conditions[i].max = max;
-      conditions[i].logicMode = 0;
-      conditions[i].linkId = 0;
-    };
-    set(0, MODE_ARMED, AXIS_AUX_1, 1300, 2100);
-    set(1, MODE_ANGLE, AXIS_AUX_1 + 1, 1300, 2100);
-    set(2, MODE_ALTHOLD, AXIS_AUX_1 + 1, 1700, 2100);
+    ihaLinkPreset();
     featureMask &= ~(FEATURE_RX_PPM | FEATURE_RX_SERIAL | FEATURE_RX_SPI);
-    // The link sends exact values in AETR order; there is no transmitter to calibrate.
-    input.midRc = 1500;
-    input.minRc = 885;
-    input.maxRc = 2115;
-    for (size_t i = 0; i < AXIS_COUNT_RPYT + 2; i++)
-    {
-      input.channel[i].map = i == AXIS_YAW ? AXIS_THRUST : (i == AXIS_THRUST ? AXIS_YAW : i);
-      input.channel[i].min = 1000;
-      input.channel[i].neutral = 1500;
-      input.channel[i].max = 2000;
-    }
     if (output.protocol == ESC_PROTOCOL_DISABLED) output.protocol = ESC_PROTOCOL_PWM;
     if (baro.dev == BARO_NONE) baro.dev = BARO_DEFAULT;
     // Armed means the props turn: never stop the motors at low throttle.
@@ -1176,6 +1155,85 @@ public:
     // Idle at least 8 % (1080 us with PWM): 5.5 % sits at the start threshold of our calibrated PWM ESC, where the
     // motor sometimes does not turn or stutters. May be raised in the Configurator, not lowered below this.
     if (output.motorIdle < IHA_MIN_MOTOR_IDLE) output.motorIdle = IHA_MIN_MOTOR_IDLE;
+  }
+
+  // The part esp-fc applies at once when it changes (the Configurator's Receiver / Modes tabs, the CLI): channel
+  // order, ranges, deadband, mode switches. Kept right while running too (IhaLink checks it every tick): a channel
+  // order changed and saved without a restart would otherwise send the throttle to yaw.
+  static constexpr int IHA_LINK_CHANNELS = AXIS_COUNT_RPYT + 2;
+  static constexpr int IHA_LINK_CONDITIONS = 3;
+  // The link sends AETR order; esp-fc's channel `map` takes its throttle from slot 3 and yaw from slot 2.
+  static constexpr int ihaChannelMap(int i)
+  {
+    return i == AXIS_YAW ? AXIS_THRUST : (i == AXIS_THRUST ? AXIS_YAW : i);
+  }
+  struct IhaCondition
+  {
+    FlightMode id;
+    int ch;
+    int16_t min, max;
+  };
+  static constexpr IhaCondition IHA_CONDITIONS[IHA_LINK_CONDITIONS] = {
+      {MODE_ARMED, AXIS_AUX_1, 1300, 2100},
+      {MODE_ANGLE, AXIS_AUX_1 + 1, 1300, 2100},
+      {MODE_ALTHOLD, AXIS_AUX_1 + 1, 1700, 2100},
+  };
+
+  void ihaLinkPreset()
+  {
+    for (int i = 0; i < IHA_LINK_CONDITIONS; i++)
+    {
+      conditions[i].id = IHA_CONDITIONS[i].id;
+      conditions[i].ch = IHA_CONDITIONS[i].ch;
+      conditions[i].min = IHA_CONDITIONS[i].min;
+      conditions[i].max = IHA_CONDITIONS[i].max;
+      conditions[i].logicMode = 0;
+      conditions[i].linkId = 0;
+    }
+    // The link sends exact values; there is no transmitter to calibrate. The app applies its own deadband.
+    input.midRc = 1500;
+    input.minRc = 885;
+    input.maxRc = 2115;
+    input.deadband = 0;
+    for (int i = 0; i < IHA_LINK_CHANNELS; i++)
+    {
+      input.channel[i].map = ihaChannelMap(i);
+      input.channel[i].min = 1000;
+      input.channel[i].neutral = 1500;
+      input.channel[i].max = 2000;
+    }
+  }
+
+  bool ihaLinkPresetIntact() const
+  {
+    for (int i = 0; i < IHA_LINK_CONDITIONS; i++)
+    {
+      const auto& c = conditions[i];
+      const auto& e = IHA_CONDITIONS[i];
+      if (c.id != e.id || c.ch != e.ch || c.min != e.min || c.max != e.max || c.logicMode != 0 || c.linkId != 0)
+        return false;
+    }
+    if (input.midRc != 1500 || input.minRc != 885 || input.maxRc != 2115 || input.deadband != 0) return false;
+    for (int i = 0; i < IHA_LINK_CHANNELS; i++)
+    {
+      const auto& ch = input.channel[i];
+      if (ch.map != ihaChannelMap(i) || ch.min != 1000 || ch.neutral != 1500 || ch.max != 2000) return false;
+    }
+#if defined(ESPFC_IHA_BOAT)
+    if (!ihaBoatMixIntact()) return false;
+#endif
+    return true;
+  }
+
+  // Puts back what was changed; true when something was.
+  bool ihaKeepLinkPreset()
+  {
+    if (ihaLinkPresetIntact()) return false;
+    ihaLinkPreset();
+#if defined(ESPFC_IHA_BOAT)
+    ihaBoatMix();
+#endif
+    return true;
   }
   static constexpr int16_t IHA_MIN_MOTOR_IDLE = 800; // 0.01 %
 
@@ -1190,11 +1248,8 @@ public:
   {
     mixer.type = FC_MIXER_CUSTOM;
     customMixerCount = 2;
-    customMixes[0] = MixerEntry(MIXER_SOURCE_RC_PITCH, 0, 100);
-    customMixes[1] = MixerEntry(MIXER_SOURCE_RC_ROLL, 1, 100);
-    customMixes[2] = MixerEntry(); // terminator
-    input.deadband = 0;            // the app applies its own; the channels carry exact pulses here
-    output.motorIdle = 0;          // the stick at the center stops the motor
+    ihaBoatMix();
+    output.motorIdle = 0; // the stick at the center stops the motor
     output.channel[0].servo = reversible;
     output.channel[1].servo = reversible || !differential;
     // esp-fc starts its servo driver only with a rate (default 0: servo outputs would get no pulses at all).
@@ -1206,6 +1261,23 @@ public:
       output.channel[i].neutral = 1500;
       output.channel[i].max = 2000;
     }
+  }
+
+  // The mix rules esp-fc reads live (its custom mixer points at them).
+  void ihaBoatMix()
+  {
+    customMixes[0] = MixerEntry(MIXER_SOURCE_RC_PITCH, 0, 100);
+    customMixes[1] = MixerEntry(MIXER_SOURCE_RC_ROLL, 1, 100);
+    customMixes[2] = MixerEntry(); // terminator
+  }
+
+  bool ihaBoatMixIntact() const
+  {
+    auto same = [](const MixerEntry& a, int8_t src, int8_t dst, int16_t rate) {
+      return a.src == src && a.dst == dst && a.rate == rate;
+    };
+    return same(customMixes[0], MIXER_SOURCE_RC_PITCH, 0, 100) && same(customMixes[1], MIXER_SOURCE_RC_ROLL, 1, 100) &&
+           customMixes[2].src == MIXER_SOURCE_NULL;
   }
 #endif
 #endif

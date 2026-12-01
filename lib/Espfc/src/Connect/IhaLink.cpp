@@ -133,6 +133,13 @@ void FcVehicle::syncArming(uint32_t dtMs)
 
 void FcVehicle::step(uint32_t dtMs)
 {
+  // The Configurator (Receiver / Modes tabs) or the CLI change these at once, without a restart: a changed channel
+  // order would send the throttle to yaw. Put them back before the channels are used.
+  if (_model.config.ihaKeepLinkPreset())
+  {
+    _model.logger.info().logln("IHA kanal ayarlari geri alindi");
+    text("Kanal ayarları değiştirilmişti, düzeltildi");
+  }
   iha::VehicleSensors sensors;
   sensors.baroOk = baroHealthy();
   sensors.throttle = measuredThrottle();
