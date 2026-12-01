@@ -20,6 +20,12 @@ public:
   {
     return _setup;
   }
+#if defined(ESPFC_IHA_BOAT)
+  const char* ssidPrefix() const override
+  {
+    return kBoatPrefix;
+  }
+#endif
   const char* ssid() const override
   {
     return _ssid;
@@ -70,6 +76,15 @@ float actualTxDbm();
 // Connected clients (phone, PC): count and the strongest signal as received here, dBm (0 without clients).
 int clients(int8_t& bestRssi);
 } // namespace IhaRadio
+
+#if defined(ESPFC_IHA_BOAT)
+// How the boat's outputs are wired (CLI `iha_boat`), kept in flash. Read at boot: esp-fc sets its outputs up from it
+// before they start, so a change needs a restart.
+namespace IhaBoat {
+iha::BoatConfig load();
+void save(const iha::BoatConfig& c);
+} // namespace IhaBoat
+#endif
 
 // Network side of the phone link: own Wi-Fi access point, TCP session, MAVLink and diagnostics over UDP.
 class IhaNet : public iha::Transport

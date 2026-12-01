@@ -27,6 +27,10 @@ int Espfc::load()
 #if defined(ESPFC_IHA_LINK)
   _model.config.ihaPreset();
 #endif
+#if defined(ESPFC_IHA_BOAT)
+  const iha::BoatConfig boat = Hal::IhaBoat::load();
+  _model.config.ihaBoatPreset(boat.differential, boat.reversible);
+#endif
   _model.appQueue.begin();
   return 1;
 }

@@ -21,6 +21,11 @@ public:
   iha::VehicleTelemetry telemetry() const override;
   bool startLevelCalibration() override;
   bool levelCalibrationFinished() override;
+  // İDA: how the outputs are wired (the same setting esp-fc's outputs were set up from at boot).
+  void setBoatConfig(const iha::BoatConfig& boat)
+  {
+    _boat = boat;
+  }
 
   // Last channels sent to esp-fc.
   const uint16_t* channels() const
@@ -51,6 +56,7 @@ private:
   bool _wasArmed = false;
   bool _levelCalibrating = false;
   float _armHeight = 0.f;
+  iha::BoatConfig _boat; // İDA only: how the outputs are wired
 };
 
 // Barometer noise over the last window (bench tuning of the radio, CLI `iha_radio`): standard deviation of the

@@ -9,7 +9,11 @@
 #include <esp_random.h>
 #include <rc_channels.h>
 
+#if defined(ESPFC_IHA_BOAT)
+#define ESPFC_IHA_VERSION "ida 0.1.0"
+#else
 #define ESPFC_IHA_VERSION "iha 0.1.0"
+#endif
 
 
 namespace Espfc::Connect {
@@ -23,6 +27,10 @@ iha::ProtocolConfig protocolConfig()
   iha::ProtocolConfig c;
   c.firmware = "esp-fc " ESPFC_IHA_VERSION;
   c.fillRandom = esp_fill_random; // hardware RNG (Wi-Fi is on, so it is a true random source)
+#if defined(ESPFC_IHA_BOAT)
+  // The boat stops at once on stale commands (100 ms); after 1 s without a link it disarms.
+  c.failsafeMs = 1000;
+#endif
   return c;
 }
 
@@ -45,6 +53,9 @@ const char* armBlockReason(uint32_t flags)
 
 FcVehicle::FcVehicle(Model& model, Device::Input::InputIha& input): _model(model), _input(input)
 {
+#if defined(ESPFC_IHA_BOAT)
+  setKind(iha::VehicleKind::Boat);
+#endif
   const iha::RcChannels idle;
   for (size_t i = 0; i < Device::Input::InputIha::CHANNELS; i++)
   {
@@ -130,7 +141,7 @@ void FcVehicle::step(uint32_t dtMs)
   update(sensors, dtMs);
   syncArming(dtMs);
 
-  iha::RcChannels rc = iha::RcChannels::from(*this);
+  iha::RcChannels rc = isBoat() ? iha::RcChannels::forBoat(*this, _boat) : iha::RcChannels::from(*this);
   // Until esp-fc has switched to ALT HOLD the throttle channel is still absolute: hold the current throttle.
   if (climbRateControl() && !_model.isModeActive(MODE_ALTHOLD))
   {
@@ -164,7 +175,7 @@ bool FcVehicle::levelCalibrationFinished()
 iha::VehicleTelemetry FcVehicle::telemetry() const
 {
   iha::VehicleTelemetry t;
-  if (baroHealthy())
+  if (baroHealthy() && !isBoat())
   {
     t.altitudeCm = (_model.state.altitude.height - (_wasArmed ? _armHeight : 0.f)) * 100.f;
     t.varioCms = _model.state.altitude.vario * 100.f;
@@ -190,6 +201,9 @@ IhaLink::IhaLink(Model& model, Device::Input::InputIha& input)
 
 void IhaLink::begin(bool commsCore0)
 {
+#if defined(ESPFC_IHA_BOAT)
+  _vehicle.setBoatConfig(Hal::IhaBoat::load()); // not in the constructor: flash is not ready that early
+#endif
   _vehicle.setTextCallback(onText, this);
   const uint8_t core = commsCore0 || Hal::CORE_COUNT < 2 ? 0 : 1;
   Hal::Task::create(taskMain, "ihaLink", 8192, this, Hal::Task::Priority::Low, core);

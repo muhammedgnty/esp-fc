@@ -106,10 +106,16 @@ void IhaWifiStore::load()
   }
   else if (strncmp(_ssid, ssidPrefix(), strlen(ssidPrefix())) != 0)
   {
-    // A name set before the fixed prefix existed: keep it after the prefix (the phone sees a new network name).
+    // A name set before the fixed prefix existed, or by the other vehicle type's firmware (IHA- / IDA-): keep the
+    // rest after this firmware's prefix (the phone sees a new network name).
     char old[sizeof(_ssid)];
     strncpy(old, _ssid, sizeof(old));
-    snprintf(_ssid, sizeof(_ssid), "%s%s", ssidPrefix(), old);
+    const char* rest = old;
+    for (const char* other : {kDronePrefix, kBoatPrefix})
+    {
+      if (strncmp(old, other, strlen(other)) == 0 && old[strlen(other)] != '\0') rest = old + strlen(other);
+    }
+    snprintf(_ssid, sizeof(_ssid), "%s%s", ssidPrefix(), rest);
     nvs.putString("ssid", _ssid);
   }
   if (_setup && strlen(_proposed) != sizeof(_proposed) - 1)
@@ -187,6 +193,38 @@ int clients(int8_t& bestRssi)
 }
 
 } // namespace IhaRadio
+
+#if defined(ESPFC_IHA_BOAT)
+namespace IhaBoat {
+
+namespace {
+constexpr const char* NVS_BOAT = "ihaboat";
+}
+
+iha::BoatConfig load()
+{
+  iha::BoatConfig c;
+  Preferences nvs;
+  if (nvs.begin(NVS_BOAT, true))
+  {
+    c.differential = nvs.getBool("diff", c.differential);
+    c.reversible = nvs.getBool("rev", c.reversible);
+    nvs.end();
+  }
+  return c;
+}
+
+void save(const iha::BoatConfig& c)
+{
+  Preferences nvs;
+  nvs.begin(NVS_BOAT, false);
+  nvs.putBool("diff", c.differential);
+  nvs.putBool("rev", c.reversible);
+  nvs.end();
+}
+
+} // namespace IhaBoat
+#endif
 
 bool IhaNet::bootButtonPressed()
 {

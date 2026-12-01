@@ -1638,6 +1638,49 @@ void Cli::execute(CliCmd& cmd, Stream::Printer& s)
     s.print(noise.windows);
     s.println(")");
   }
+#if defined(ESPFC_IHA_BOAT)
+  else if (std::strcmp(cmd.args[0], "iha_boat") == 0)
+  {
+    // iha_boat                       how the boat's outputs are wired
+    // iha_boat steer rudder|diff     one motor + rudder servo / left and right motor (turn by difference)
+    // iha_boat esc reverse|forward   ESC with reverse (1500 us stops) / forward only (1000 us stops)
+    // Stored at once; takes effect after a restart (`exit`), esp-fc sets its outputs up at boot.
+    iha::BoatConfig c = Hal::IhaBoat::load();
+    bool changed = false;
+    bool bad = false;
+    if (cmd.args[1] && cmd.args[2])
+    {
+      const char* key = cmd.args[1];
+      const char* val = cmd.args[2];
+      if (std::strcmp(key, "steer") == 0 && std::strcmp(val, "rudder") == 0) c.differential = false;
+      else if (std::strcmp(key, "steer") == 0 && std::strcmp(val, "diff") == 0) c.differential = true;
+      else if (std::strcmp(key, "esc") == 0 && std::strcmp(val, "reverse") == 0) c.reversible = true;
+      else if (std::strcmp(key, "esc") == 0 && std::strcmp(val, "forward") == 0) c.reversible = false;
+      else bad = true;
+      changed = !bad;
+    }
+    else if (cmd.args[1])
+    {
+      bad = true;
+    }
+    if (bad)
+    {
+      s.println("usage: iha_boat [steer rudder|diff] [esc reverse|forward]");
+      return;
+    }
+    if (changed) Hal::IhaBoat::save(c);
+    s.print("steer: ");
+    s.println(c.differential ? "diff (output 0 left motor, output 1 right motor)"
+                             : "rudder (output 0 motor, output 1 rudder servo)");
+    s.print("esc: ");
+    s.println(c.reversible ? "reverse (1500 us stop)" : "forward (1000 us stop)");
+    s.print("pins: output 0 = ");
+    s.print(_model.config.pin[PIN_OUTPUT_0]);
+    s.print(", output 1 = ");
+    s.println(_model.config.pin[PIN_OUTPUT_1]);
+    if (changed) s.println("saved, restart to apply (exit)");
+  }
+#endif
 #endif
   else if (std::strcmp(cmd.args[0], "logs") == 0)
   {

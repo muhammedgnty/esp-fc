@@ -1178,6 +1178,36 @@ public:
     if (output.motorIdle < IHA_MIN_MOTOR_IDLE) output.motorIdle = IHA_MIN_MOTOR_IDLE;
   }
   static constexpr int16_t IHA_MIN_MOTOR_IDLE = 800; // 0.01 %
+
+#if defined(ESPFC_IHA_BOAT)
+  // İDA (boat), after ihaPreset on every boot. iha-link computes both output pulses (rc_channels.h forBoat) and sends
+  // them on the pitch and roll channels; esp-fc passes them through with no stabilization:
+  //   output 0 (pin_output_0): motor, or the left motor when `differential`
+  //   output 1 (pin_output_1): rudder servo, or the right motor
+  // An ESC with reverse is driven like a servo (1000..1500..2000 us, 1500 = stop, also while disarmed); a
+  // forward-only ESC like a motor (1000 us = stop). `reverse` of an output (CLI) may still flip a servo.
+  void ihaBoatPreset(bool differential, bool reversible)
+  {
+    mixer.type = FC_MIXER_CUSTOM;
+    customMixerCount = 2;
+    customMixes[0] = MixerEntry(MIXER_SOURCE_RC_PITCH, 0, 100);
+    customMixes[1] = MixerEntry(MIXER_SOURCE_RC_ROLL, 1, 100);
+    customMixes[2] = MixerEntry(); // terminator
+    input.deadband = 0;            // the app applies its own; the channels carry exact pulses here
+    output.motorIdle = 0;          // the stick at the center stops the motor
+    output.channel[0].servo = reversible;
+    output.channel[1].servo = reversible || !differential;
+    // esp-fc starts its servo driver only with a rate (default 0: servo outputs would get no pulses at all).
+    // 50 Hz: what servos and car / boat ESCs expect.
+    if (output.servoRate <= 0) output.servoRate = 50;
+    for (size_t i = 0; i < 2; i++)
+    {
+      output.channel[i].min = 1000;
+      output.channel[i].neutral = 1500;
+      output.channel[i].max = 2000;
+    }
+  }
+#endif
 #endif
 
   void devPreset()
