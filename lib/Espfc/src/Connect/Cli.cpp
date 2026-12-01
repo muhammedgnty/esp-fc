@@ -9,6 +9,9 @@
 #if defined(ESPFC_IHA_LINK)
 #include "Connect/IhaLink.hpp"
 #include "Hal/IhaNet.hpp"
+#include <esp_heap_caps.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #endif
 #include <algorithm>
 #include <charconv>
@@ -1580,6 +1583,30 @@ void Cli::execute(CliCmd& cmd, Stream::Printer& s)
     }
   }
 #if defined(ESPFC_IHA_LINK)
+  else if (std::strcmp(cmd.args[0], "iha_mem") == 0)
+  {
+    // Heap now, its lowest since boot, the largest block one allocation can get; per task the stack never used
+    // so far (bytes; near 0 means close to a stack overflow).
+    s.print("heap free: ");
+    s.print(heap_caps_get_free_size(MALLOC_CAP_8BIT));
+    s.print(", min ever: ");
+    s.print(heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT));
+    s.print(", largest block: ");
+    s.println(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+    s.print("tasks: ");
+    s.println(uxTaskGetNumberOfTasks());
+    static const char* const names[] = {"gyroTask", "pidTask", "ihaLink", "loopTask", "wifi", "tiT", "esp_timer",
+                                        "sys_evt", "arduino_events", "ipc0", "ipc1", "IDLE", "IDLE0", "IDLE1", "Tmr Svc"};
+    for (const char* name : names)
+    {
+      TaskHandle_t t = xTaskGetHandle(name);
+      if (!t) continue;
+      s.print("  stack free ");
+      s.print(name);
+      s.print(": ");
+      s.println(uxTaskGetStackHighWaterMark(t));
+    }
+  }
   else if (std::strcmp(cmd.args[0], "iha_radio") == 0)
   {
     // iha_radio            radio and barometer noise
