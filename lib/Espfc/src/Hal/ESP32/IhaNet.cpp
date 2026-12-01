@@ -102,7 +102,15 @@ void IhaWifiStore::load()
     // Read from eFuse: WiFi.softAPmacAddress() gives zeros before Wi-Fi is started.
     uint8_t mac[6];
     esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
-    snprintf(_ssid, sizeof(_ssid), "IHA-%02X%02X", mac[4], mac[5]);
+    snprintf(_ssid, sizeof(_ssid), "%s%02X%02X", ssidPrefix(), mac[4], mac[5]);
+  }
+  else if (strncmp(_ssid, ssidPrefix(), strlen(ssidPrefix())) != 0)
+  {
+    // A name set before the fixed prefix existed: keep it after the prefix (the phone sees a new network name).
+    char old[sizeof(_ssid)];
+    strncpy(old, _ssid, sizeof(old));
+    snprintf(_ssid, sizeof(_ssid), "%s%s", ssidPrefix(), old);
+    nvs.putString("ssid", _ssid);
   }
   if (_setup && strlen(_proposed) != sizeof(_proposed) - 1)
   {
