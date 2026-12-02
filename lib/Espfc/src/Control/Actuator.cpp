@@ -108,11 +108,17 @@ void Actuator::updateArmingDisabled()
   {
     _model.setArmingDisabled(ARMING_DISABLED_ANGLE, false);
   }
+#if defined(ESPFC_IHA_LINK)
+  // The phone link turns the GPS on for navigation (position hold, return home), which check the GPS themselves;
+  // flying by hand needs none. Without a module, or indoors, arming must still work.
+  _model.setArmingDisabled(ARMING_DISABLED_GPS, false);
+#else
   if (_model.isFeatureActive(FEATURE_GPS))
   {
     _model.setArmingDisabled(ARMING_DISABLED_GPS,
                              !_model.state.gps.present || _model.state.gps.numSats < _model.config.gps.minSats);
   }
+#endif
 }
 
 void Actuator::updateModeMask()
