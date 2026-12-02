@@ -146,6 +146,15 @@ void FcVehicle::step(uint32_t dtMs)
   sensors.throttle = measuredThrottle();
   sensors.landed = sensors.baroOk && std::fabs(_model.state.altitude.vario) < LANDED_VARIO &&
                    _model.state.altitude.height - _armHeight < LANDED_HEIGHT;
+  // Position hold and return (docs/protocol.md §10): the estimate, the compass heading, the altitude.
+  sensors.nav.nav = &nav;
+  sensors.nav.boat = isBoat();
+  sensors.nav.headingValid = _model.magActive();
+  sensors.nav.yaw = -_model.state.attitude.euler[AXIS_YAW]; // as in telemetry(): clockwise from north
+  sensors.nav.baroOk = sensors.baroOk;
+  sensors.nav.altitudeCm = (_model.state.altitude.height - (_wasArmed ? _armHeight : 0.f)) * 100.f;
+  // A full stick is esp-fc's angle limit in ANGLE mode.
+  setStickMaxTiltDeg(_model.config.level.angleLimit);
   update(sensors, dtMs);
   syncArming(dtMs);
 
